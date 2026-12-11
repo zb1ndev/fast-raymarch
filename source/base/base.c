@@ -30,9 +30,10 @@ enum frm_arg_t {
 
 internal const char* arg_type_strings[FRM_ARG_COUNT*2] = {
     
-    "-h", "-wr", "-se", "-f", "-sc", "-rr", "-msc", "-fps", "--help", 
-    "--window-resolution", "--sensitivity", "--fov", "--scene", 
-    "--render-resolution", "--max-step-count", "--fps" 
+    "-h", "-wr", "-se", "-f", "-sc", "-rr", "-msc", "-fps", 
+    
+    "--help",  "--window-resolution", "--sensitivity", "--fov", 
+    "--scene", "--render-resolution", "--max-step-count", "--fps" 
 
 };
 
@@ -211,7 +212,7 @@ char* frm_open_and_read_file(const char* file_path, uint32_t* size_out) {
 
     FILE* file = fopen(file_path, "rb");
     if (file == NULL) {
-        cdbg_errf("failed to open %s", file_path);
+        cdbg_errf("failed to open file: %s", file_path);
         return NULL;
     }
 
@@ -228,7 +229,7 @@ char* frm_open_and_read_file(const char* file_path, uint32_t* size_out) {
     fclose(file);
 
     if (result == MAP_FAILED) {
-        cdbg_err("failed to read shader file");
+        cdbg_errf("failed to map file: %s", file_path);
         return NULL;
     }
 

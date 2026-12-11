@@ -39,6 +39,7 @@ if [[ $run_only -eq 0 ]]; then
     source_files="
         ./source/main.c 
         ./source/base/base.c
+        ./source/render/render.c
         ./source/scene/scene.c 
     "
 

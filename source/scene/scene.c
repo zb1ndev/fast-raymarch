@@ -14,29 +14,35 @@ int32_t frm_scene_load_from_file(const char* file_name, frm_scene_t* out) {
         #define INTERNAL_SDF_MATERIAL_MIRROR                     (2) // @note demo: use for sphere 2
 
         *out = (frm_scene_t) {
-            .objects            = aligned_alloc(4, 2 * sizeof(frm_scene_t)),
+            .objects            = aligned_alloc(16, 2 * sizeof(frm_scene_t)),
             .object_count       = 2,
             .object_capacity    = 2
         };
 
         out->objects[0] = (frm_object_t) {
             .position = {-1.0f, 0.0f, 4.0f},
-            .scale = {1.0f, 0.0f, 0.0f},
             .flags = FRM_SDF_PRIMITIVE_SPHERE,
-            .material_id = INTERNAL_SDF_MATERIAL_OPAQUE
         };
 
-        out->objects[2] = (frm_object_t) {
+        out->objects[1] = (frm_object_t) {
             .position = {1.0f, 0.0f, 4.0f},
-            .scale = {1.0f, 0.0f, 0.0f},
             .flags = FRM_SDF_PRIMITIVE_SPHERE,
-            .material_id = INTERNAL_SDF_MATERIAL_MIRROR
         };
 
         return EXIT_SUCCESS;
 
     }
 
+    char* file_data     = NULL;
+    uint32_t file_size  = 0;
+
+    if ((file_data = frm_open_and_read_file(file_name, &file_size)) == NULL)
+        return EXIT_FAILURE;
+
+    // @todo parse scene data
+
+    frm_close_file(file_data, file_size);
+    
     return EXIT_SUCCESS;
 
 }

@@ -2,14 +2,13 @@
 #define FRM_SCENE_H
 
 #include <core/core.h>
+#include <base/base.h>
 
 typedef struct frm_object_t frm_object_t;
 struct frm_object_t {
 
-    vec3            position,
-                    scale;
-    uint16_t        flags;
-    uint16_t        material_id;
+    vec3            position;
+    uint32_t        flags;
 
     #define FRM_SDF_PRIMITIVE_SPHERE                (1<<0) // @note magnitude of scale is radius
     #define FRM_SDF_PRIMITIVE_CUBE                  (1<<1)
