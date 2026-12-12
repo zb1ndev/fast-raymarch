@@ -3,9 +3,103 @@
 #include <scene/scene.h>
 #include <render/render.h>
 
+void frm_update_camera_position(vec3 position, vec3 direction, vec2 input_vector, float speed) {
+    
+    vec3 forward, right, move;
+    vec3 world_up = { 0.0f, 1.0f, 0.0f };
+
+    // @note normalize forward direction (free-fly)
+    glm_vec3_normalize_to(direction, forward);
+
+    // @note compute horizontal right vector: normalize(cross(forward, world_up))
+    glm_vec3_crossn(forward, world_up, right);
+
+    // @note combine forward/back (input_vector[1]) and right/left (input_vector[0])
+    glm_vec3_scale(forward, input_vector[1], move);
+    glm_vec3_muladds(right, input_vector[0], move);
+
+    // @note normalize combined move vector (prevents fast diagonal movement) and apply speed * dt
+    if (glm_vec3_norm2(move) > 0.0001f) {
+        glm_vec3_normalize(move);
+        glm_vec3_muladds(move, speed, position);
+    }
+
+}
+
+int32_t frm_handle_input(err_t* err, frm_state_t* state, frm_view_t* view, frm_render_t* render) {
+
+    if (err == NULL || state == NULL || view == NULL || render == NULL) {
+        cdbg_err("invalid parameters");
+        return EXIT_FAILURE;
+    }
+
+    if (cinput_get_key(err, CORE_KEYCODE_ESC) || *err != CORE_SUCCESS)
+        return EXIT_FAILURE;
+
+    if (cinput_get_key(err, CORE_KEYCODE_R) || *err != CORE_SUCCESS) {
+        if (frm_load_rm_shader(render, FRM_RAYMARCH_SHADER_PATH) != EXIT_SUCCESS)
+            return EXIT_FAILURE;
+    }
+
+    local_persist bool  can_unlock  = false,
+                        locked      = false;
+
+    if (!can_unlock && cinput_get_key(NULL, CORE_KEYCODE_C)) {
+        locked = !locked;
+        cwindow_set_cursor(NULL, state->window_handle, locked, locked);
+        can_unlock = true;
+    }
+
+    if (can_unlock && !cinput_get_key(NULL, CORE_KEYCODE_C))
+        can_unlock = false;
+
+    /* @note handle movement */ {
+
+        vec2 mouse_axis, input_vector = {
+
+            cinput_get_key(NULL, CORE_KEYCODE_D)  ? 1.0f 
+            : cinput_get_key(err, CORE_KEYCODE_A) ? -1.0f
+            : 0.0f,
+
+            cinput_get_key(NULL, CORE_KEYCODE_W)  ? 1.0f 
+            : cinput_get_key(err, CORE_KEYCODE_S) ? -1.0f
+            : 0.0f,
+
+        };
+
+        local_persist float pitch   = 0.0, 
+                            yaw     = 0.0;
+        cinput_get_mouse_axis(NULL, &mouse_axis);
+
+        #define FRM_MAX_CAMERA_PITCH                (70.0f)
+
+        yaw     += mouse_axis[0] * state->sensitivity;
+        pitch   -= mouse_axis[1] * state->sensitivity;
+
+        if (pitch > FRM_MAX_CAMERA_PITCH)  pitch = FRM_MAX_CAMERA_PITCH;
+        if (pitch < -FRM_MAX_CAMERA_PITCH) pitch = -FRM_MAX_CAMERA_PITCH;
+
+        float yaw_rad   = yaw   * (M_PI / 180.0f);
+        float pitch_rad = pitch * (M_PI / 180.0f);
+
+        view->direction[0] = cosf(yaw_rad) * cosf(pitch_rad);
+        view->direction[1] = sinf(pitch_rad);
+        view->direction[2] = sinf(yaw_rad) * cosf(pitch_rad);
+        
+        frm_update_camera_position(view->position, view->direction, input_vector, 0.2f);
+
+    }
+    
+    return EXIT_SUCCESS;
+
+}
+
 int32_t main(int32_t argc, const char** argv) {
 
     err_t err           = CORE_SUCCESS;
+    
+    alignas(16) 
+    frm_view_t view     = empty_frm_view_t;
     frm_state_t state   = empty_frm_state_t;
     frm_scene_t scene   = empty_frm_scene_t;
     frm_render_t render = empty_frm_render_t;
@@ -19,35 +113,17 @@ int32_t main(int32_t argc, const char** argv) {
     if (frm_render_init(&render, state.render_width, state.render_height) != EXIT_SUCCESS)
         goto l_exit;
 
+    view.position[0] = 0.0f;
+    view.position[1] = 10.0f;
+    view.position[2] = 0.0f;
+
     while (!cwindow_get_closed(&err, state.window_handle)) {
 
-        if (cinput_get_key(&err, CORE_KEYCODE_ESC) || err != CORE_SUCCESS)
+        if (frm_handle_input(&err, &state, &view, &render) != EXIT_SUCCESS)
             cwindow_close(&err, state.window_handle);
-        if (cinput_get_key(&err, CORE_KEYCODE_R) || err != CORE_SUCCESS)
-            if (frm_load_rm_shader(&render, FRM_RAYMARCH_SHADER_PATH) != EXIT_SUCCESS)
-                cwindow_close(&err, state.window_handle);
-        cwindow_update(&err);
-
-        cgraf_draw_start(NULL, state.window_handle);
-
-            GLint groups_x = (state.render_width  + 7) / 8;
-            GLint groups_y = (state.render_height + 7) / 8;
-
-            glUseProgram(render.raymarch_program);
-
-            if (frm_update_uniforms(&state, &render, &scene) != EXIT_SUCCESS)
-                cwindow_close(&err, state.window_handle);
-
-            glDispatchCompute(groups_x, groups_y, 1);
-            glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
-
-            glBlitNamedFramebuffer(render.blit_frame_buffer_object, 0,
-                0, 0, state.render_width, state.render_height,
-                0, 0, state.window_width, state.window_height,
-                GL_COLOR_BUFFER_BIT, GL_LINEAR
-            );
-
-        cgraf_draw_end(NULL, state.window_handle);
+        
+        if (frm_render_frame(&err, &state, &view, &render, &scene) != EXIT_SUCCESS)
+            cwindow_close(&err, state.window_handle);
 
     }
 

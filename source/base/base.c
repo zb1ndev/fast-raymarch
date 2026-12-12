@@ -162,12 +162,12 @@ int32_t frm_start_from_args(err_t* err, int32_t argc, const char** argv, frm_sta
 
         .window_width   = 1920,
         .window_height  = 1080,
-        .sensitivity    = 200.0f,
+        .sensitivity    = 0.1f,
         .field_of_view  = 90.0f,
         .target_scene   = NULL,
         .render_width   = 1280,
         .render_height  = 720,
-        .max_step_count = 1000,
+        .max_step_count = 1000, 
         .show_fps       = false,
         .window_handle  = CORE_CWINDOW_INVALID
         
