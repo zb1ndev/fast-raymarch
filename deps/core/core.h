@@ -74,24 +74,12 @@ extern "C" {
     #define CORE_ARCH_ARM64                         (1U)
 #elif defined(__arm__) || (_M_ARM)
     #define CORE_ARCH_ARM32                         (1U)
-#elif defined(__i386__) || defined(_M_IX86)
-    #define CORE_ARCH_X86                           (1U)
-#elif defined(__ia64__) || defined(_M_IA64)
-    #define CORE_ARCH_IA64                          (1U)
-#elif defined(__ppc__) || defined(__PPC__) || defined(__ppc64__) || defined(__PPC64__) || defined(_M_PPC)
-    #define CORE_ARCH_POWERPC                       (1U)
-#elif defined(__myriad2__)
-    #define CORE_ARCH_MYRIAD2                       (1U)
-#elif defined(__mips__)
-    #define CORE_ARCH_MIPS                          (1U)
 #else
     #define CORE_ARCH_UNRECOGNIZED                  (1U)
     #warning current architecture not recognized
 #endif // CORE_ARCH_XX
 
-#if defined(__ANDROID__)
-    #define CORE_PLATFORM_ANDROID                   (1U)
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
     #define CORE_PLATFORM_APPLE                     (1U)
 #elif defined(_WIN32)
     #define _CRT_SECURE_NO_WARNINGS                 (1U)
@@ -106,17 +94,22 @@ extern "C" {
 
 #if defined(__clang__)
     #define CORE_CC_CLANG                           (1U)
+    #warning current compiler not tested
 #elif defined(__GNUC__)
     #define CORE_CC_GCC                             (1U)
 #elif defined(_MSC_VER)
     #define CORE_CC_MSCV                            (1U)
+    #warning current compiler not tested
 #elif defined(__EMSCRIPTEN__)
     #define CORE_CC_EMPSCRIPTEN                     (1U)
+    #warning current compiler not tested
 #elif defined(__asmjs__)
     #define CORE_CC_ASMJS                           (1U)
+    #warning current compiler not tested
 #elif defined(__wasm__)
     #define CORE_CC_WASM                            (1U)
 #elif defined(__NVCC__)
+    #warning current compiler not tested
     #define CORE_CC_NVCC                            (1U)
 #else
     #define CORE_CC_UNRECOGNIZED                    (1U)
@@ -172,6 +165,8 @@ extern "C" {
 
     typedef enum err_t err_t;
     enum err_t {
+
+        CORE_FAILURE        = -1,   // `err_t`: Failure 
 
         CORE_SUCCESS        = 0,    // `err_t`: Success
         CORE_EXIT,                  // `err_t`: Exit Successfully
@@ -277,6 +272,11 @@ extern "C" {
         @returns N/A
     */
     void                    cwindow_update              (err_t* err);
+
+    /*  Gets the fps, as an integer, of the window ascociated with the provided `handle`.
+        @returns The fps as an `double`.
+    */
+    double                  cwindow_get_fps             (void);
 
     /*  Gets the size, as an integer, of the window ascociated with the provided `handle` and puts it in `out`.
         @param err An optional (can be `NULL`) reference to an error object the function can use to throw errors.

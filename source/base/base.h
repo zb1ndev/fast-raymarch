@@ -1,4 +1,4 @@
-#if !defined(FRM_BASE_H)
+#if !defined( FRM_BASE_H )
 #define FRM_BASE_H
 
 #include <core/core.h>
@@ -7,28 +7,50 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 
-typedef struct frm_state_t frm_state_t;
-struct frm_state_t {
+typedef struct frm_file_t frm_file_t;
+struct frm_file_t {
 
-    uint32_t        window_width,                   // @note use -wr/--window-resolution <width> <height> to change.
-                    window_height;
-    float           sensitivity,                    // @note use -se/--sensitivity <value> to change.
-                    field_of_view;                  // @note use -f/--fov <value> to change.
-    const char*     target_scene;                   // @note use -sc/--scene <path> to load scene file ".sdfs"
-    uint16_t        render_width,                   // @note use -rr/--render-resolution <width> <height> to change.
-                    render_height,
-                    max_step_count;                 // @note use -msc/--max-step-count <count> to change.
-    bool            show_fps;                       // @note use -fps the show fps
-    cwindow_t       window_handle;
-    double          delta_time;
+#if defined(CORE_PLATFORM_LINUX)
+
+    const char*         data;
+    uint64_t            size;
+
+#endif // CORE_PLATFORM_LINUX
+
+    #define empty_frm_file_t                        ( frm_file_t ) { 0 }
 
 };
-#define empty_frm_state_t                           (frm_state_t) {0}
 
-int32_t             frm_start_from_args             (err_t* err, int32_t argc, const char** argv, frm_state_t* out);
-void                frm_stop                        (err_t* err, frm_state_t* state);
+int32_t                 frm_file_open               ( frm_file_t* out, const char* file_path );
+int32_t                 frm_file_close              ( frm_file_t* file );
 
-char*               frm_open_and_read_file          (const char* file_path, uint32_t* size_out);
-void                frm_close_file                  (char* data, uint32_t size);
+typedef struct frm_arena_t frm_arena_t;
+struct frm_arena_t {
+
+    void*               data;
+    uint64_t            size,
+                        offset;
+
+    #define empty_frm_arena_t                       ( frm_arena_t ) { 0 }
+
+};
+
+int32_t                 frm_arena_create            ( frm_arena_t* out, uint64_t size );
+void*                   frm_arena_alloc             ( frm_arena_t* arena, uint64_t size, uint64_t alignment );
+int32_t                 frm_arena_free              ( frm_arena_t* arena );
+
+typedef struct frm_string_t frm_string_t;
+struct frm_string_t {
+    
+    char*               data;
+    uint64_t            length,
+                        capacity;                   // @note treated as a string view when capacity is 0 
+
+    #define empty_frm_string_t                      ( frm_string_t ) { 0 }
+
+};
+
+int32_t                 frm_string_from             ( frm_arena_t* arena, frm_string_t* out, const char* fmt, ... );
+int32_t                 frm_string_drop             ( frm_arena_t* arena, frm_string_t* string );
 
 #endif // FRM_BASE_H
