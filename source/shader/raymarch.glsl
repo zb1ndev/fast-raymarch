@@ -1,34 +1,11 @@
 #version 460 core
 
-// @note math constants
-const float INFINITY            = uintBitsToFloat(0x7F800000u);
-const float NEG_INFINITY        = uintBitsToFloat(0xFF800000u);
-const float PI                  = 3.14159265;
-
-const float COLLISION_DISTANCE  = 0.01;
-const float ROUGHNESS           = 0.1;
-
-const vec3  LIGHT_DIRECTION     = normalize(vec3(0.0, -1.0, 0.0));
-const vec3  LIGHT_COLOR         = vec3(1.0);
-
-struct sdf_point_t {
-
-    vec3            position;
-    float           radius;
-
-};
-
-// @note the following objects are just test objects
-sdf_point_t points[2] = sdf_point_t[2] (
-    sdf_point_t(vec3(5.0,  2.0, 0.0), 1.0),
-    sdf_point_t(vec3(-5.0, 2.0, 0.0), 1.0)
-);
-
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(rgba16f, binding = 0) uniform writeonly image2D image_output;
 
 uniform uint            step_count;
 uniform float           fov_rad;
+uniform double          time_elapsed;
 
 layout(std140, binding = 0) uniform view_state {
     
@@ -38,6 +15,27 @@ layout(std140, binding = 0) uniform view_state {
 
 } view;
 
+// @note math constants
+const float INFINITY            = uintBitsToFloat(0x7F800000u);
+const float NEG_INFINITY        = uintBitsToFloat(0xFF800000u);
+const float PI                  = 3.14159265;
+
+struct sdf_point_t {
+
+    vec3            position;
+    float           radius;
+
+};
+
+const float COLLISION_DISTANCE  = 0.01;
+const float ROUGHNESS           = 0.1;
+
+// @note the following objects are just test objects
+sdf_point_t points[2] = sdf_point_t[2] (
+    sdf_point_t(vec3(5.0,  2.0, 0.0), 1.0),
+    sdf_point_t(vec3(-5.0, 2.0, 0.0), 1.0)
+);
+
 struct ray_t {
 
     vec3                position;
@@ -45,6 +43,8 @@ struct ray_t {
     bool                reflected;
 
 } ray;
+
+vec3 light_direction;
 
 vec3 sample_object ( void ) { 
 
@@ -88,14 +88,14 @@ vec3 sample_enviornment(void) /* AI GENERATED PBR SKY SHADER */ {
     const float TWILIGHT_HORIZON_GAIN   = 0.2;                              // @note extra glow added toward the horizon
 
     vec3 tau_ext = TAU_R + TAU_M * MIE_EXTINCTION_SCALE + TAU_O;
-    vec3 sun_dir = -LIGHT_DIRECTION;
+    vec3 sun_dir = -light_direction;
 
     float view_air_mass = air_mass(ray.direction.y);
     float sun_air_mass  = air_mass(sun_dir.y);
     float horizon_fade  = smoothstep(HORIZON_FADE_START, HORIZON_FADE_END, sun_dir.y);
 
     vec3 sun_transmittance = exp(-tau_ext * sun_air_mass) * horizon_fade;
-    vec3 attenuated_sun    = LIGHT_COLOR * sun_transmittance;
+    vec3 attenuated_sun    = vec3(1.0) * sun_transmittance;
 
     float cos_theta      = dot(ray.direction, sun_dir);
     float rayleigh_phase = 3.0 / (16.0 * PI) * (1.0 + cos_theta * cos_theta);
@@ -109,7 +109,7 @@ vec3 sample_enviornment(void) /* AI GENERATED PBR SKY SHADER */ {
         : view_air_mass * (exp(-tau_ext * sun_air_mass) - exp(-tau_ext * view_air_mass)) / (tau_ext * d);
 
     vec3 phase_term = TAU_R * rayleigh_phase + TAU_M * mie_phase;
-    vec3 sky_color  = LIGHT_COLOR * phase_term * inscatter * SKY_EXPOSURE * horizon_fade;
+    vec3 sky_color  = vec3(1.0) * phase_term * inscatter * SKY_EXPOSURE * horizon_fade;
     float twilight = smoothstep(TWILIGHT_START, TWILIGHT_END, sun_dir.y) * (1.0 - horizon_fade);
     sky_color += TWILIGHT_COLOR * twilight * (TWILIGHT_ZENITH_WEIGHT + TWILIGHT_HORIZON_GAIN * (1.0 - abs(ray.direction.y)));
 
@@ -207,6 +207,9 @@ void main ( void ) {
 
     ivec2 texel_coord   = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size          = imageSize(image_output);
+    
+    float sun_angle = float(time_elapsed) * (2.0 * PI / 5.0);
+    light_direction = normalize(vec3(cos(sun_angle), sin(sun_angle), 0.0));
 
     if (any(greaterThanEqual(texel_coord, size)))
         return;

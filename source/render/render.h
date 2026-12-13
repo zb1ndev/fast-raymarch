@@ -17,7 +17,8 @@ struct frm_render_t {
     
     // @note uniform locations
     uint32_t            field_of_view_location,
-                        step_count_location;
+                        step_count_location,
+                        time_location;
 
     #define FRM_RAYMARCH_SHADER_PATH                "./source/shader/raymarch.glsl"
 

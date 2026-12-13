@@ -40,9 +40,11 @@ int32_t frm_render_init(frm_render_t* render, uint16_t render_width, uint16_t re
 
     render->field_of_view_location      = glGetUniformLocation(render->raymarch_program, "fov_rad");
     render->step_count_location         = glGetUniformLocation(render->raymarch_program, "step_count");
+    render->time_location               = glGetUniformLocation(render->raymarch_program, "time_elapsed");
 
     if (render->field_of_view_location      == -1 
     ||  render->step_count_location         == -1
+    ||  render->time_location               == -1
     ) cdbg_warn("one or more uniforms were either misspelled or unused");
 
     return EXIT_SUCCESS;
@@ -156,11 +158,24 @@ int32_t frm_update_uniforms(frm_state_t* state, frm_view_t* view, frm_render_t* 
         return EXIT_FAILURE;
     }
 
+    local_persist struct timespec start_time = {0};
+
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+
+    if (start_time.tv_sec == 0 && start_time.tv_nsec == 0)
+        start_time = now;
+
+    double time_since_start =
+        (double)(now.tv_sec - start_time.tv_sec) +
+        (double)(now.tv_nsec - start_time.tv_nsec) / 1e9;
+
     #define vec3_expand(v) v[0], v[1], v[2]
 
     // @note submit const data
     glUniform1f(render->field_of_view_location, glm_rad(state->field_of_view));
     glUniform1ui(render->step_count_location, state->max_step_count);
+    glUniform1d(render->time_location, time_since_start);
 
     // @note submit view data
     glNamedBufferSubData(render->view_uniform_buffer_object, 0, sizeof(frm_view_t), view);

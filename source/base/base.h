@@ -3,6 +3,7 @@
 
 #include <core/core.h>
 
+#include <time.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
 
@@ -19,6 +20,7 @@ struct frm_state_t {
                     max_step_count;                 // @note use -msc/--max-step-count <count> to change.
     bool            show_fps;                       // @note use -fps the show fps
     cwindow_t       window_handle;
+    double          delta_time;
 
 };
 #define empty_frm_state_t                           (frm_state_t) {0}
