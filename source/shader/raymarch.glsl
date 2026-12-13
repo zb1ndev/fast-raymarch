@@ -1,26 +1,27 @@
 #version 460 core
 
+// @note math constants
 const float INFINITY            = uintBitsToFloat(0x7F800000u);
 const float NEG_INFINITY        = uintBitsToFloat(0xFF800000u);
+const float PI                  = 3.14159265;
 
 const float COLLISION_DISTANCE  = 0.01;
 const float ROUGHNESS           = 0.1;
 
-const vec3  LIGHT_DIRECTION     = normalize(vec3(0., -1.0, 0.));
-const vec3  LIGHT_COLOR         = vec3(1.,  1.,  1.);
+const vec3  LIGHT_DIRECTION     = normalize(vec3(0.0, -1.0, 0.0));
+const vec3  LIGHT_COLOR         = vec3(1.0);
 
 struct sdf_point_t {
 
     vec3            position;
     float           radius;
-    int             operation;  // @note 0: normal, 1: negative
 
 };
 
 // @note the following objects are just test objects
 sdf_point_t points[2] = sdf_point_t[2] (
-    sdf_point_t(vec3(5.0,  2.0, 0.0), 1.0, 0),
-    sdf_point_t(vec3(-5.0, 2.0, 0.0), 1.0, 1)
+    sdf_point_t(vec3(5.0,  2.0, 0.0), 1.0),
+    sdf_point_t(vec3(-5.0, 2.0, 0.0), 1.0)
 );
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -51,21 +52,71 @@ vec3 sample_object ( void ) {
 
 }
 
-vec3 sample_enviornment ( void ) {
+float air_mass ( float cos_zenith ) {
 
-    const vec3 horizon_color = vec3(0.8, 0.85, 1.0);
-    const vec3 zenith_color  = vec3(0.15, 0.35, 0.7);
+    cos_zenith = clamp(cos_zenith, 0.0, 1.0);
+    float z_deg = degrees(acos(cos_zenith));
+    return 1.0 / (cos_zenith + 0.50572 * pow(96.07995 - z_deg, -1.6364));
 
-    float horizon = 1.0 - abs(ray.direction.y);
-    float sky_intensity = pow(max(ray.direction.y, 0.0), 0.5);
-    vec3 atmosphere = mix(horizon_color, zenith_color, sky_intensity);
-
-    float sun_dot = max(dot(ray.direction, -LIGHT_DIRECTION), 0.0);
-    float sun = pow(sun_dot, 512.0);
-    float sun_glow = pow(sun_dot, 16.0);
-
-    return atmosphere + LIGHT_COLOR * (sun * 20.0 + sun_glow * 0.5);
 }
+
+vec3 aces_tonemap ( vec3 x ) {
+    
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    
+}
+
+vec3 sample_enviornment(void) /* AI GENERATED PBR SKY SHADER */ {
+
+    const vec3  TAU_R                   = vec3(0.043, 0.100, 0.245);
+    const vec3  TAU_M                   = vec3(0.030);
+    const vec3  TAU_O                   = vec3(0.0104, 0.0300, 0.0014);
+    const float SKY_EXPOSURE            = 16.0;
+
+    const float MIE_EXTINCTION_SCALE    = 1.1;                              // @note extinction = scattering / 0.9, aerosols also absorb a bit
+    const float MIE_G                   = 0.998;                            // @note Henyey-Greenstein anisotropy, closer to 1.0 = tighter glow around the sun
+    const float MIE_DENOMINATOR_MIN     = 0.001;                            // @note keeps pow() base positive when looking straight at the sun
+    const float AIR_MASS_DIFF_MIN       = 1e-3;                             // @note avoids divide by zero when view and sun air masses match
+
+    const float HORIZON_FADE_START      = -0.06;                            // @note sun gone below this sun height
+    const float HORIZON_FADE_END        = 0.04;                             // @note sun at full strength above this sun height
+
+    const float TWILIGHT_START          = -0.25;                            // @note no glow below this sun height
+    const float TWILIGHT_END            = -0.02;                            // @note full glow above this sun height
+    const vec3  TWILIGHT_COLOR          = vec3(0.015, 0.035, 0.09);
+    const float TWILIGHT_ZENITH_WEIGHT  = 0.4;                              // @note glow strength straight up
+    const float TWILIGHT_HORIZON_GAIN   = 0.2;                              // @note extra glow added toward the horizon
+
+    vec3 tau_ext = TAU_R + TAU_M * MIE_EXTINCTION_SCALE + TAU_O;
+    vec3 sun_dir = -LIGHT_DIRECTION;
+
+    float view_air_mass = air_mass(ray.direction.y);
+    float sun_air_mass  = air_mass(sun_dir.y);
+    float horizon_fade  = smoothstep(HORIZON_FADE_START, HORIZON_FADE_END, sun_dir.y);
+
+    vec3 sun_transmittance = exp(-tau_ext * sun_air_mass) * horizon_fade;
+    vec3 attenuated_sun    = LIGHT_COLOR * sun_transmittance;
+
+    float cos_theta      = dot(ray.direction, sun_dir);
+    float rayleigh_phase = 3.0 / (16.0 * PI) * (1.0 + cos_theta * cos_theta);
+
+    float mie_phase = (1.0 - MIE_G * MIE_G)
+        / (4.0 * PI * pow(max(1.0 + MIE_G * MIE_G - 2.0 * MIE_G * cos_theta, MIE_DENOMINATOR_MIN), 1.5));
+
+    float d = view_air_mass - sun_air_mass;
+    vec3 inscatter = (abs(d) < AIR_MASS_DIFF_MIN)
+        ? view_air_mass * exp(-tau_ext * sun_air_mass)
+        : view_air_mass * (exp(-tau_ext * sun_air_mass) - exp(-tau_ext * view_air_mass)) / (tau_ext * d);
+
+    vec3 phase_term = TAU_R * rayleigh_phase + TAU_M * mie_phase;
+    vec3 sky_color  = LIGHT_COLOR * phase_term * inscatter * SKY_EXPOSURE * horizon_fade;
+    float twilight = smoothstep(TWILIGHT_START, TWILIGHT_END, sun_dir.y) * (1.0 - horizon_fade);
+    sky_color += TWILIGHT_COLOR * twilight * (TWILIGHT_ZENITH_WEIGHT + TWILIGHT_HORIZON_GAIN * (1.0 - abs(ray.direction.y)));
+
+    return aces_tonemap(sky_color);
+    
+}
+
 vec3 get_pixel_direction_from_view ( vec2 pixel_coord, ivec2 resolution ) {
 
     // @note convert pixel coordinates to NDC (-1.0 - 1.0)
