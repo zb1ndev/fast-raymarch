@@ -6,6 +6,8 @@ internal frm_graphics_t graphics    = empty_frm_graphics_t;
 internal frm_view_t view            = empty_frm_view_t;
 
 internal const char* shader_files[] = {
+    "header.glsl",
+    "atmosphere.glsl",
     "main.glsl"
 };
 internal const uint32_t file_count = (sizeof(shader_files) / sizeof(char*));
@@ -23,6 +25,7 @@ int32_t main ( int32_t argc, const char** argv ) {
         return EXIT_FAILURE;
     }
 
+
     if (frm_view_start(&view, &graphics) < 0) {
         frm_window_destroy(&window);
         return EXIT_FAILURE;
@@ -30,13 +33,17 @@ int32_t main ( int32_t argc, const char** argv ) {
 
     while ( !cwindow_get_closed(NULL, window.handle) ) {
 
+
         if (frm_window_update(&window) < 0)
+            return EXIT_FAILURE;
+
+        if (frm_view_update(&view, &configuration, &window, &graphics) < 0)
             return EXIT_FAILURE;
 
         if (frm_graphics_update(&graphics, &window, &configuration) < 0)
             return EXIT_FAILURE;
 
-        if (frm_view_update(&view, &configuration, &window, &graphics) < 0)
+        if (frm_view_late_update(&view, &configuration, &window, &graphics) < 0)
             return EXIT_FAILURE;
 
     }

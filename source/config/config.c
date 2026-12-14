@@ -162,12 +162,12 @@ int32_t frm_config_from_args ( frm_config_t* out, int32_t argc, const char** arg
 
         .window_width   = 1920,
         .window_height  = 1080,
-        .sensitivity    = 0.1f,
+        .sensitivity    = 100.0f,
         .field_of_view  = 90.0f,
         .target_scene   = NULL,
         .render_width   = 1280,
         .render_height  = 720,
-        .max_step_count = 100, 
+        .max_step_count = 100,
         .show_fps       = false,
         
     };

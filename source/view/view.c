@@ -1,29 +1,76 @@
-#include <view/view.h>
+#include <view/freecam.c>
 
-internal void frm_update_camera_position(vec3 position, vec3 direction, vec2 input_vector, float speed) {
-    
-    vec3 forward, right, move;
-    vec3 world_up = { 0.0f, 1.0f, 0.0f };
+#define FRM_MAX_OBJECT_COUNT                        ( 128U )
+#define FRM_MAX_MATERIAL_COUNT                      ( 32U )
+#define FRM_MAX_BVH_DEPTH                           ( (FRM_MAX_OBJECT_COUNT / 2) * (FRM_MAX_OBJECT_COUNT + 1) )
 
-    // @note normalize forward direction (free-fly)
-    glm_vec3_normalize_to(direction, forward);
+internal int32_t        current_block   = 0;
+internal GLsync         fences[3]       = {0};
 
-    // @note compute horizontal right vector: normalize(cross(forward, world_up))
-    glm_vec3_crossn(forward, world_up, right);
+internal void* frm_create_ssbo ( GLuint* handle, uint64_t block_size ) {
 
-    // @note combine forward/back (input_vector[1]) and right/left (input_vector[0])
-    glm_vec3_scale(forward, input_vector[1], move);
-    glm_vec3_muladds(right, input_vector[0], move);
+    glGenBuffers(1, handle);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, *handle);
 
-    // @note normalize combined move vector (prevents fast diagonal movement) and apply speed * dt
-    if (glm_vec3_norm2(move) > 0.0001f) {
-        glm_vec3_normalize(move);
-        glm_vec3_muladds(move, speed, position);
-    }
+    GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+    glBufferStorage(GL_SHADER_STORAGE_BUFFER, block_size * 3, NULL, flags);
+    return glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, block_size * 3, flags);
 
 }
 
+typedef struct frm_object_t frm_object_t;
+struct frm_object_t {
+
+    vec3                position;
+    float               scale;
+    
+    #define FRM_OBJECTS_BLOCK_SIZE                  ( sizeof(frm_object_t) * FRM_MAX_OBJECT_COUNT )
+
+    #define empty_frm_object_t                      ( frm_object_t ) { 0 }
+
+};
+
+typedef struct frm_material_t frm_material_t;
+struct frm_material_t {
+
+    vec3                tint;
+    float               roughness;
+
+    #define FRM_MATERIALS_BLOCK_SIZE                ( sizeof(frm_material_t) * FRM_MAX_MATERIAL_COUNT )
+
+    #define empty_frm_material_t                    ( frm_material_t ) { 0 }
+
+};
+
+typedef struct frm_bvh_t frm_bvh_t;
+struct frm_bvh_t {
+
+    vec3                position,
+                        scale;
+
+    #define FRM_BVH_BLOCK_SIZE                      ( sizeof(frm_bvh_t) * FRM_MAX_BVH_DEPTH )
+
+    #define empty_frm_bvh_t                         ( frm_bvh_t ) { 0 }
+
+};
+
+internal GLuint         objects_ssbo    = -1;
+internal uint32_t       object_count    = 0;
+internal frm_object_t*  objects         = NULL;
+
+internal GLuint         materials_ssbo  = -1;
+internal uint32_t       material_count  = 0;
+internal frm_object_t*  materials       = NULL;
+
+internal GLuint         vbh_ssbo        = -1;
+internal uint32_t       vbh_count       = 0;
+internal frm_object_t*  vbh             = NULL;     // @note will be a heap as each node will only ever have 2 children
+
 int32_t frm_view_start ( frm_view_t* view, frm_graphics_t* graphics ) {
+
+    objects     = frm_create_ssbo(&objects_ssbo, FRM_OBJECTS_BLOCK_SIZE);
+    materials   = frm_create_ssbo(&materials_ssbo, FRM_MATERIALS_BLOCK_SIZE);
+    vbh         = frm_create_ssbo(&vbh_ssbo, FRM_BVH_BLOCK_SIZE);
 
     graphics->field_of_view_location      = glGetUniformLocation(graphics->raymarch_program, "fov_rad");
     graphics->step_count_location         = glGetUniformLocation(graphics->raymarch_program, "step_count");
@@ -40,48 +87,53 @@ int32_t frm_view_start ( frm_view_t* view, frm_graphics_t* graphics ) {
 
 int32_t frm_view_update ( frm_view_t* view, frm_config_t* config, frm_window_t* window, frm_graphics_t* graphics ) {
 
-    /* @note handle movement */ {
+    local_persist uint64_t  last_second = 0,
+                            frames_elapsed = 0;
 
-        vec2 mouse_axis, input_vector = {
-
-            cinput_get_key(NULL, CORE_KEYCODE_D)  ? 1.0f 
-            : cinput_get_key(NULL, CORE_KEYCODE_A) ? -1.0f
-            : 0.0f,
-
-            cinput_get_key(NULL, CORE_KEYCODE_W)  ? 1.0f 
-            : cinput_get_key(NULL, CORE_KEYCODE_S) ? -1.0f
-            : 0.0f,
-
-        };
-
-        local_persist float pitch   = 0.0, 
-                            yaw     = 0.0;
-        cinput_get_mouse_axis(NULL, &mouse_axis);
-
-        #define FRM_MAX_CAMERA_PITCH                (70.0f)
-
-        yaw     += mouse_axis[0] * config->sensitivity;
-        pitch   -= mouse_axis[1] * config->sensitivity;
-
-        if (pitch > FRM_MAX_CAMERA_PITCH)  pitch = FRM_MAX_CAMERA_PITCH;
-        if (pitch < -FRM_MAX_CAMERA_PITCH) pitch = -FRM_MAX_CAMERA_PITCH;
-
-        float yaw_rad   = yaw   * (M_PI / 180.0f);
-        float pitch_rad = pitch * (M_PI / 180.0f);
-
-        view->forward[0] = cosf(yaw_rad) * cosf(pitch_rad);
-        view->forward[1] = sinf(pitch_rad);
-        view->forward[2] = sinf(yaw_rad) * cosf(pitch_rad);
-        
-        frm_update_camera_position(view->position, view->forward, input_vector, 0.2f);
-
+    uint64_t current_second = (uint64_t)window->time_elapsed;
+    if (last_second != current_second) {
+        if (config->show_fps)
+            cdbg_logf("frames per second: %lu", frames_elapsed);
+        last_second = current_second;
+        frames_elapsed = 0;
     }
 
+    // @note update free camera view
+    frm_handle_free_camera(view, config, window);
+    view->num_objects = object_count;
+
+    // @note upload constants and view data
     glUniform1f(graphics->field_of_view_location, glm_rad(config->field_of_view));
     glUniform1ui(graphics->step_count_location, config->max_step_count);
     glUniform1d(graphics->time_location, window->time_elapsed);
     glNamedBufferSubData(graphics->view_uniform_buffer_object, 0, sizeof(frm_view_t), view);
 
+    // @note check if we are waiting on the GPU for SSBOs
+    if (fences[current_block] != NULL) {
+        while (glClientWaitSync(fences[current_block], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000) == GL_TIMEOUT_EXPIRED);
+        glDeleteSync(fences[current_block]);
+    }
+    
+    local_persist frm_object_t object_data[2] = {
+        {{5.0f,  2.0f, 0.0f}, 1.0f},
+        {{-5.0f, 2.0f, 0.0f}, 1.0f}
+    };
+    object_count = sizeof(object_data) / sizeof(frm_object_t);
+
+    uint64_t offset = current_block * FRM_OBJECTS_BLOCK_SIZE;
+    memcpy((void*)objects + offset, object_data, object_count * sizeof(frm_object_t));
+        
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, objects_ssbo, offset, object_count * sizeof(frm_object_t));
+
+    frames_elapsed++;
+    return 0;
+
+} 
+
+int32_t frm_view_late_update ( frm_view_t* view, frm_config_t* config, frm_window_t* window, frm_graphics_t* graphics ) {
+
+    fences[current_block] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    current_block = (current_block + 1) % 3;
     return 0;
 
 }
