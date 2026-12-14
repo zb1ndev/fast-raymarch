@@ -9,11 +9,14 @@ internal GLsync         fences[3]       = {0};
 
 internal void* frm_create_ssbo ( GLuint* handle, uint64_t block_size ) {
 
+    local_persist GLuint binding = 0;
+
     glGenBuffers(1, handle);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, *handle);
 
     GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
     glBufferStorage(GL_SHADER_STORAGE_BUFFER, block_size * 3, NULL, flags);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding++, *handle);
     return glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, block_size * 3, flags);
 
 }
@@ -21,9 +24,11 @@ internal void* frm_create_ssbo ( GLuint* handle, uint64_t block_size ) {
 typedef struct frm_object_t frm_object_t;
 struct frm_object_t {
 
-    vec3                position;
-    float               scale;
-    
+    vec3                position;                   __pad_4_bytes(0);
+    vec3                rotation;                   __pad_4_bytes(1);
+    vec3                scale;
+    uint32_t            material_id;
+
     #define FRM_OBJECTS_BLOCK_SIZE                  ( sizeof(frm_object_t) * FRM_MAX_OBJECT_COUNT )
 
     #define empty_frm_object_t                      ( frm_object_t ) { 0 }
@@ -45,8 +50,8 @@ struct frm_material_t {
 typedef struct frm_bvh_t frm_bvh_t;
 struct frm_bvh_t {
 
-    vec3                position,
-                        scale;
+    vec3                position;                   __pad_4_bytes(0);
+    vec3                scale;                      __pad_4_bytes(1);
 
     #define FRM_BVH_BLOCK_SIZE                      ( sizeof(frm_bvh_t) * FRM_MAX_BVH_DEPTH )
 
@@ -68,9 +73,9 @@ internal frm_object_t*  vbh             = NULL;     // @note will be a heap as e
 
 int32_t frm_view_start ( frm_view_t* view, frm_graphics_t* graphics ) {
 
-    objects     = frm_create_ssbo(&objects_ssbo, FRM_OBJECTS_BLOCK_SIZE);
-    materials   = frm_create_ssbo(&materials_ssbo, FRM_MATERIALS_BLOCK_SIZE);
-    vbh         = frm_create_ssbo(&vbh_ssbo, FRM_BVH_BLOCK_SIZE);
+    objects     = frm_create_ssbo(&objects_ssbo, FRM_OBJECTS_BLOCK_SIZE);       // @note binding 0
+    materials   = frm_create_ssbo(&materials_ssbo, FRM_MATERIALS_BLOCK_SIZE);   // @note binding 1
+    vbh         = frm_create_ssbo(&vbh_ssbo, FRM_BVH_BLOCK_SIZE);               // @note binding 2
 
     graphics->field_of_view_location      = glGetUniformLocation(graphics->raymarch_program, "fov_rad");
     graphics->step_count_location         = glGetUniformLocation(graphics->raymarch_program, "step_count");
@@ -100,7 +105,6 @@ int32_t frm_view_update ( frm_view_t* view, frm_config_t* config, frm_window_t* 
 
     // @note update free camera view
     frm_handle_free_camera(view, config, window);
-    view->num_objects = object_count;
 
     // @note upload constants and view data
     glUniform1f(graphics->field_of_view_location, glm_rad(config->field_of_view));
@@ -113,17 +117,41 @@ int32_t frm_view_update ( frm_view_t* view, frm_config_t* config, frm_window_t* 
         while (glClientWaitSync(fences[current_block], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000) == GL_TIMEOUT_EXPIRED);
         glDeleteSync(fences[current_block]);
     }
-    
-    local_persist frm_object_t object_data[2] = {
-        {{5.0f,  2.0f, 0.0f}, 1.0f},
-        {{-5.0f, 2.0f, 0.0f}, 1.0f}
-    };
-    object_count = sizeof(object_data) / sizeof(frm_object_t);
 
-    uint64_t offset = current_block * FRM_OBJECTS_BLOCK_SIZE;
-    memcpy((void*)objects + offset, object_data, object_count * sizeof(frm_object_t));
-        
-    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, objects_ssbo, offset, object_count * sizeof(frm_object_t));
+    local_persist frm_object_t object_data[2];
+    local_persist frm_material_t material_data[1];
+
+    /* data declarations */ {
+    
+        object_data[0] = (frm_object_t) {
+            .position       = {5.0f,  2.0f, 0.0f},
+            .scale          = {1.0f, 1.0f, 1.0f},
+            .material_id    = 0
+        };
+
+        object_data[1] = (frm_object_t) {
+            .position       = {-5.0f, 2.0f, 0.0f},
+            .scale          = {1.0f, 1.0f, 1.0f},
+            .material_id    = 0
+        };
+
+        material_data[0] = (frm_material_t) {
+            .tint           = {0.0f, 0.0f, 1.0f},
+            .roughness      = 0.9f
+        };
+
+        object_count    = sizeof(object_data) / sizeof(frm_object_t);
+        material_count  = sizeof(material_data) / sizeof(frm_material_t);
+
+    }
+
+    uint64_t objects_offset = current_block * FRM_OBJECTS_BLOCK_SIZE;
+    memcpy((void*)objects + objects_offset, object_data, object_count * sizeof(frm_object_t));        
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, objects_ssbo, objects_offset, object_count * sizeof(frm_object_t));
+
+    uint64_t materials_offset = current_block * FRM_MATERIALS_BLOCK_SIZE;
+    memcpy((void*)materials + materials_offset, material_data, material_count * sizeof(frm_material_t));        
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 1, materials_ssbo, materials_offset, material_count * sizeof(frm_material_t));
 
     frames_elapsed++;
     return 0;

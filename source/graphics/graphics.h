@@ -5,10 +5,9 @@
 
 typedef struct frm_view_t frm_view_t;
 struct frm_view_t {
-    
-    vec3                position;
-    uint32_t            num_objects;
-    vec3                forward;
+
+    vec3                position;                   __pad_4_bytes(0);
+    vec3                forward;                    __pad_4_bytes(1);
 
     #define empty_frm_view_t                        ( frm_view_t ) { 0 }
 

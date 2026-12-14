@@ -3,6 +3,8 @@
 
 #include <core/core.h>
 
+#define __pad_4_bytes(n)                            float _pad_0 ## n
+
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
