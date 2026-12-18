@@ -25,8 +25,7 @@ int32_t main ( int32_t argc, const char** argv ) {
         return EXIT_FAILURE;
     }
 
-
-    if (frm_view_start(&view, &graphics) < 0) {
+    if (frm_view_start(&view, &window, &graphics) < 0) {
         frm_window_destroy(&window);
         return EXIT_FAILURE;
     }

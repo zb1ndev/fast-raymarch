@@ -4,6 +4,11 @@
 #include <core/core.h>
 
 #define __pad_4_bytes(n)                            float _pad_0 ## n
+#define ignore                                      ( void )
+
+#define is_pow2(v)                                  ((((v)-1)&(v))==0)
+#define ull_nrst_pow2(v)                            (1ULL << (64 - __builtin_clzll((v) - 1)))
+#define vec3_expand(v)                              (v)[0], (v)[1], (v)[2]
 
 #include <time.h>
 #include <sys/stat.h>

@@ -1,8 +1,5 @@
 #include <view/freecam.c>
-
-#define FRM_MAX_OBJECT_COUNT                        ( 128U )
-#define FRM_MAX_MATERIAL_COUNT                      ( 32U )
-#define FRM_MAX_BVH_DEPTH                           ( (FRM_MAX_OBJECT_COUNT / 2) * (FRM_MAX_OBJECT_COUNT + 1) )
+#include <view/objects.c>
 
 internal int32_t        current_block   = 0;
 internal GLsync         fences[3]       = {0};
@@ -21,61 +18,30 @@ internal void* frm_create_ssbo ( GLuint* handle, uint64_t block_size ) {
 
 }
 
-typedef struct frm_object_t frm_object_t;
-struct frm_object_t {
-
-    vec3                position;                   __pad_4_bytes(0);
-    vec3                rotation;                   __pad_4_bytes(1);
-    vec3                scale;
-    uint32_t            material_id;
-
-    #define FRM_OBJECTS_BLOCK_SIZE                  ( sizeof(frm_object_t) * FRM_MAX_OBJECT_COUNT )
-
-    #define empty_frm_object_t                      ( frm_object_t ) { 0 }
-
-};
-
-typedef struct frm_material_t frm_material_t;
-struct frm_material_t {
-
-    vec3                tint;
-    float               roughness;
-
-    #define FRM_MATERIALS_BLOCK_SIZE                ( sizeof(frm_material_t) * FRM_MAX_MATERIAL_COUNT )
-
-    #define empty_frm_material_t                    ( frm_material_t ) { 0 }
-
-};
-
-typedef struct frm_bvh_t frm_bvh_t;
-struct frm_bvh_t {
-
-    vec3                position;                   __pad_4_bytes(0);
-    vec3                scale;                      __pad_4_bytes(1);
-
-    #define FRM_BVH_BLOCK_SIZE                      ( sizeof(frm_bvh_t) * FRM_MAX_BVH_DEPTH )
-
-    #define empty_frm_bvh_t                         ( frm_bvh_t ) { 0 }
-
-};
-
 internal GLuint         objects_ssbo    = -1;
 internal uint32_t       object_count    = 0;
 internal frm_object_t*  objects         = NULL;
 
 internal GLuint         materials_ssbo  = -1;
 internal uint32_t       material_count  = 0;
-internal frm_object_t*  materials       = NULL;
+internal frm_material_t*materials       = NULL;
 
-internal GLuint         vbh_ssbo        = -1;
-internal uint32_t       vbh_count       = 0;
-internal frm_object_t*  vbh             = NULL;     // @note will be a heap as each node will only ever have 2 children
+internal GLuint         aabb_ssbo        = -1;
+internal uint32_t       aabb_count       = 0;
+internal frm_aabb_t*    aabbs            = NULL;     // @note will be a heap as each node will only ever have 2 children
 
-int32_t frm_view_start ( frm_view_t* view, frm_graphics_t* graphics ) {
+int32_t frm_view_start ( frm_view_t* view, frm_window_t* window, frm_graphics_t* graphics ) {
 
     objects     = frm_create_ssbo(&objects_ssbo, FRM_OBJECTS_BLOCK_SIZE);       // @note binding 0
     materials   = frm_create_ssbo(&materials_ssbo, FRM_MATERIALS_BLOCK_SIZE);   // @note binding 1
-    vbh         = frm_create_ssbo(&vbh_ssbo, FRM_BVH_BLOCK_SIZE);               // @note binding 2
+    aabbs       = frm_create_ssbo(&aabb_ssbo, FRM_AABB_BLOCK_SIZE);               // @note binding 2
+
+    if ( frm_load_test_scene(10, 10, 10) < 0 )
+        return -1;
+
+    // @todo generate BVH of AABBs
+
+    cdbg_logf("initialization time: %lf", window->time_elapsed);
 
     graphics->field_of_view_location      = glGetUniformLocation(graphics->raymarch_program, "fov_rad");
     graphics->step_count_location         = glGetUniformLocation(graphics->raymarch_program, "step_count");
@@ -121,37 +87,28 @@ int32_t frm_view_update ( frm_view_t* view, frm_config_t* config, frm_window_t* 
     local_persist frm_object_t object_data[2];
     local_persist frm_material_t material_data[1];
 
-    /* data declarations */ {
+    /* temporary data declarations */ {
     
-        object_data[0] = (frm_object_t) {
-            .position       = {5.0f,  2.0f, 0.0f},
-            .scale          = {1.0f, 1.0f, 1.0f},
-            .material_id    = 0
+        material_data[0] = ( frm_material_t ) {
+            .tint           = {1.0f, 1.0f, 1.0f},
+            .roughness      = 0.0f
         };
 
-        object_data[1] = (frm_object_t) {
-            .position       = {-5.0f, 2.0f, 0.0f},
-            .scale          = {1.0f, 1.0f, 1.0f},
-            .material_id    = 0
-        };
-
-        material_data[0] = (frm_material_t) {
-            .tint           = {0.0f, 0.0f, 1.0f},
-            .roughness      = 0.9f
-        };
-
-        object_count    = sizeof(object_data) / sizeof(frm_object_t);
-        material_count  = sizeof(material_data) / sizeof(frm_material_t);
+        material_count = ( sizeof(material_data) / sizeof(frm_material_t) );
 
     }
 
     uint64_t objects_offset = current_block * FRM_OBJECTS_BLOCK_SIZE;
-    memcpy((void*)objects + objects_offset, object_data, object_count * sizeof(frm_object_t));        
-    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, objects_ssbo, objects_offset, object_count * sizeof(frm_object_t));
+    ignore memcpy((void*)objects + objects_offset, scene.object_data, scene.object_data_size * sizeof(frm_object_t));        
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, objects_ssbo, objects_offset, scene.object_data_size * sizeof(frm_object_t));
 
     uint64_t materials_offset = current_block * FRM_MATERIALS_BLOCK_SIZE;
-    memcpy((void*)materials + materials_offset, material_data, material_count * sizeof(frm_material_t));        
+    ignore memcpy((void*)materials + materials_offset, material_data, material_count * sizeof(frm_material_t));        
     glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 1, materials_ssbo, materials_offset, material_count * sizeof(frm_material_t));
+
+    uint64_t aabb_offset = current_block * FRM_AABB_BLOCK_SIZE;
+    ignore memcpy((void*)aabbs + aabb_offset, scene.bvh_data, scene.bvh_data_size * sizeof(frm_material_t));        
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 2, aabb_ssbo, aabb_offset, scene.bvh_data_size * sizeof(frm_material_t));
 
     frames_elapsed++;
     return 0;
@@ -168,6 +125,15 @@ int32_t frm_view_late_update ( frm_view_t* view, frm_config_t* config, frm_windo
 
 int32_t frm_view_end ( frm_view_t* view, frm_graphics_t* graphics ) {
 
+    ignore view;
+    ignore graphics;
 
+    if (scene.object_data != NULL)
+        free(scene.object_data);
+
+    if (scene.bvh_data != NULL)
+        free(scene.bvh_data);
+    
+    return 0;
 
 }

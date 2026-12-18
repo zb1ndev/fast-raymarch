@@ -33,13 +33,14 @@ layout(std140, binding = 0) uniform view_state {
 
     vec3                position;
     vec3                forward;
-
+    
 } view;
 
 vec3 get_pixel_direction_from_view ( vec2 pixel_coord, ivec2 resolution ) {
 
-    // @note convert pixel coordinates to NDC (-1.0 - 1.0)
-    // adding 0.5 centers the ray in the middle of the pixel
+    // @note    convert pixel coordinates to NDC (-1.0 - 1.0)
+    //          adding 0.5 centers the ray in the middle of the pixel
+    
     vec2 ndc = ((pixel_coord + 0.5) / vec2(resolution)) * 2.0 - 1.0;
 
     // @note apply aspect ratio and vertical FOV scaling
@@ -63,7 +64,7 @@ vec3 get_pixel_direction_from_view ( vec2 pixel_coord, ivec2 resolution ) {
 struct frm_object_t {
     
     vec3            position;
-    vec3            rotation;
+    vec3            rotation;    
     vec3            scale;
     uint            material_id;
 
@@ -78,8 +79,8 @@ struct frm_material_t {
 
 struct frm_bvh_t {
 
-    vec3            position,
-                    size;
+    vec4            aabb_min,                       // @note w component needs bit-cast to uint 
+                    aabb_max;                       // @note w component needs bit-cast to uint
 
 };
 
